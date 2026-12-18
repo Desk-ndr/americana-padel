@@ -439,7 +439,35 @@ const scheduleCore=(n,courts,rounds,seed,prev=[])=>{
     for(let i=0;i<rounds;i++){const ri=prev.length+i,rd=makeRound(st,n,courts,ri,r);c+=rd.cost;addStats(st,rd,ri);out.push({m:rd.m,bye:rd.bye})}
     if(c<bc){bc=c;best=out}
   }while(bc>0&&Date.now()-t0<(n<=12?350:250));
+  // se resta un compagno ripetuto ma il giro completo lo permette (4k/4k+1 giocatori, campi pieni), costruzione esatta
+  if(!prev.length&&pairReps(n,best)){const c=circleRounds(n,courts,rounds,seed);if(c&&!pairReps(n,c))return c}
   return best
+};
+const pairReps=(n,rs)=>{const pc=new Set();let k=0;for(const rd of rs)for(const m of rd.m)for(const[x,y]of[m.a,m.b]){const q=Math.min(x,y)*n+Math.max(x,y);if(pc.has(q))k++;pc.add(q)}return k};
+/* 4k o 4k+1 giocatori con tutti i campi occupati: un giro completo (n-1 turni, o n se dispari) fa fare coppia con tutti
+   esattamente una volta. Coppie dal "metodo del cerchio"; poi si sceglie chi gioca contro chi (scambiando solo coppie
+   tra partite dello stesso turno, i compagni non cambiano) per avere avversari il più vari possibile. null = caso diverso. */
+const circleRounds=(n,courts,rounds,seed,ms=150)=>{
+  const odd=n%2,M=odd?n:n-1;
+  if(n<8||courts!==Math.floor(n/4)||n%4>1||rounds>M)return null;
+  const cyc=rounds,r=rngFrom(seed),lab=shuffle([...Array(n).keys()],r);
+  const oc=Array.from({length:n},()=>Array(n).fill(0)),out=[];
+  const vs=(p,q,s)=>{let d=0;for(const x of p)for(const y of q){const c=oc[x][y];d+=(c+s)**2-c*c;oc[x][y]+=s;oc[y][x]+=s}return d};
+  for(const t of shuffle([...Array(M).keys()],r).slice(0,cyc)){
+    const P=[];for(let i=1;i<=(M-1)/2;i++)P.push([lab[(t+i)%M],lab[(t-i+M)%M]]);
+    if(!odd)P.push([lab[t],lab[n-1]]);
+    shuffle(P,r);const m=[];for(let i=0;i<P.length;i+=2){m.push({a:P[i],b:P[i+1]});vs(P[i],P[i+1],1)}
+    out.push({m,bye:odd?[lab[t]]:[]})}
+  // ricottura: in un turno, due partite (A vs B, C vs D) diventano (A vs C, B vs D) o (A vs D, B vs C)
+  const t0=Date.now();let cost=0,bestCost=0,best=out.map(rd=>rd.m.map(x=>({a:x.a,b:x.b}))),it=0,T=4;
+  while(true){
+    if((it&1023)===0){const el=Date.now()-t0;if(el>=ms)break;T=Math.max(.05,4*(1-el/ms))}
+    it++;const rd=out[Math.floor(r()*out.length)],i=Math.floor(r()*rd.m.length),j=Math.floor(r()*rd.m.length);if(i===j)continue;
+    const x=rd.m[i],y=rd.m[j],sw=r()<.5,nx={a:x.a,b:sw?y.a:y.b},ny={a:x.b,b:sw?y.b:y.a};
+    const d=vs(x.a,x.b,-1)+vs(y.a,y.b,-1)+vs(nx.a,nx.b,1)+vs(ny.a,ny.b,1);
+    if(d<=0||r()<Math.exp(-d/T)){rd.m[i]=nx;rd.m[j]=ny;cost+=d;if(cost<bestCost){bestCost=cost;best=out.map(rd=>rd.m.map(q=>({a:q.a,b:q.b})))}}
+    else{vs(nx.a,nx.b,-1);vs(ny.a,ny.b,-1);vs(x.a,x.b,1);vs(y.a,y.b,1)}}
+  return out.map((rd,i)=>({m:best[i].map(q=>({a:[...q.a],b:[...q.b]})),bye:[...rd.bye]}))
 };
 
 /* ---------- stato ---------- */
