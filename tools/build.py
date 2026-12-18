@@ -33,7 +33,7 @@ rep("<strong>Modalità locale:</strong> i dati restano su questo dispositivo. Pe
     "<strong>Versione tablet:</strong> i punteggi restano salvati su questo dispositivo e l'app funziona anche senza internet. Non cancellare i dati del browser durante il torneo.")
 open(os.path.join(here,'index.html'),'w',encoding='utf-8').write(s)
 
-files=['./','index.html','manifest.webmanifest','fonts/fonts.css']+['fonts/'+f for f in sorted(os.listdir(os.path.join(here,'fonts'))) if f.endswith('.woff2')]+['img/'+f for f in sorted(os.listdir(os.path.join(here,'img')))]
+files=['./','index.html','manifest.webmanifest','fonts/fonts.css']+['fonts/'+f for f in sorted(os.listdir(os.path.join(here,'fonts'))) if f.endswith('.woff2')]+['img/'+f for f in sorted(os.listdir(os.path.join(here,'img')))]+(['audio/'+f for f in sorted(os.listdir(os.path.join(here,'audio')))] if os.path.isdir(os.path.join(here,'audio')) else [])
 h=hashlib.sha1()
 for f in files[2:]:
     if f!='manifest.webmanifest':h.update(open(os.path.join(here,f),'rb').read())
@@ -50,9 +50,14 @@ self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.
 // prima la copia locale (veloce e offline), intanto aggiorna in background se c'è rete
 self.addEventListener('fetch',e=>{
   if(e.request.method!=='GET'||new URL(e.request.url).origin!==location.origin)return;
+  // audio: il lettore chiede pezzi del file (Range) → li ritaglia dalla copia locale, così suona anche offline
+  if(e.request.headers.has('range')){e.respondWith(caches.open(V).then(async c=>{
+    const hit=await c.match(e.request.url,{ignoreSearch:true});if(!hit)return fetch(e.request);
+    const buf=await hit.arrayBuffer(),m=/bytes=(\\d+)-(\\d*)/.exec(e.request.headers.get('range')||'')||[0,0,''],a=+m[1],z=m[2]?Math.min(+m[2],buf.byteLength-1):buf.byteLength-1;
+    return new Response(buf.slice(a,z+1),{status:206,headers:{'Content-Type':hit.headers.get('Content-Type')||'audio/mpeg','Content-Range':`bytes ${a}-${z}/${buf.byteLength}`,'Content-Length':String(z-a+1),'Accept-Ranges':'bytes'}})}));return}
   e.respondWith(caches.open(V).then(async c=>{
     const hit=await c.match(e.request,{ignoreSearch:true});
-    const net=fetch(e.request).then(r=>{if(r.ok)c.put(e.request,r.clone());return r}).catch(()=>null);
+    const net=fetch(e.request).then(r=>{if(r.status===200)c.put(e.request,r.clone());return r}).catch(()=>null);
     return hit||await net||(e.request.mode==='navigate'?c.match('index.html'):Response.error());
   }));
 });

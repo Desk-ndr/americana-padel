@@ -185,9 +185,11 @@ dialog::backdrop{background:rgba(6,14,28,.6)}
 .toast{pointer-events:none;position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:12px;font-weight:600;z-index:9;max-width:calc(100% - 32px)}
 .empty{text-align:center;padding:40px 0;color:var(--mute)}
 /* annuncio vocale */
-.rr{display:flex;align-items:center;gap:10px}
+.rr{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
 .spk{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 12px;border-radius:99px;border:2px solid var(--rule);background:var(--bg);font-weight:600;font-size:14px;color:var(--ink)}
 .spk svg{width:18px;height:18px}
+.spk.intro .ic{display:inline-flex;color:inherit}.spk.intro .ic svg{fill:currentColor}.spk.intro .t{font-variant-numeric:tabular-nums;color:var(--mute);font-weight:500}
+.spk.intro[aria-pressed=true]{background:var(--court);border-color:var(--court);color:#fff}.spk.intro[aria-pressed=true] .t{color:#d5e2f7}
 .spk[aria-pressed=true]{background:var(--court);border-color:var(--court);color:#fff}
 /* segnapunti punto per punto */
 .seg{display:grid;grid-template-columns:1fr 1fr;background:var(--soft);border-radius:12px;padding:4px;margin-bottom:14px}
@@ -646,12 +648,30 @@ const canSpeak='speechSynthesis' in window&&'SpeechSynthesisUtterance' in window
 const sayText=(T,ri)=>{const rd=T.rounds[ri],pn=t=>t.map(p=>T.players[p]).join(' e ');
   return`Turno ${ri+1}. `+rd.m.map((m,c)=>`${rd.m.length>1?`Campo ${c+1}: `:''}${pn(m.a)}, contro ${pn(m.b)}.`).join(' ')+(rd.bye.length?` ${rd.bye.length>1?'Riposano':'Riposa'} ${rd.bye.map(p=>T.players[p]).join(' e ')}.`:'')};
 function speak(text){
-  if(!canSpeak)return;const ss=speechSynthesis;ss.cancel();
+  if(!canSpeak)return;const ss=speechSynthesis;ss.cancel();if(!introA.paused)introA.pause();
   const u=new SpeechSynthesisUtterance(text);u.lang='it-IT';u.rate=.95;
   const v=ss.getVoices().find(v=>/^it/i.test(v.lang));if(v)u.voice=v;
   u.onend=u.onerror=()=>{S.speaking=false;document.querySelectorAll('[data-say]').forEach(b=>b.setAttribute('aria-pressed','false'))};
   S.speaking=true;document.querySelectorAll('[data-say]').forEach(b=>b.setAttribute('aria-pressed','true'));ss.speak(u);
 }
+/* presentazione audio del torneo: un file per torneo (id torneo → indirizzo del file) */
+const INTRO={t16832m7:'audio/presentazione.mp3'},INTRO_DUR={t16832m7:221};
+const introA=new Audio();introA.preload='none';
+const mmss=x=>{x=Math.max(0,Math.floor(x||0));return Math.floor(x/60)+':'+String(x%60).padStart(2,'0')};
+const PLAY='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>',PAUSE='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>';
+const introParts=T=>{const on=!introA.paused,d=introA.duration||INTRO_DUR[T.id]||0,c=introA.currentTime;
+  return{on,icon:on?PAUSE:PLAY,time:(on||c>0?mmss(c)+' / ':'')+mmss(d),label:`${on?'Metti in pausa':'Ascolta'} la presentazione del torneo`}};
+const introHTML=T=>{if(!T||!INTRO[T.id])return'';const x=introParts(T);
+  return `<button class="spk intro" data-intro aria-pressed="${x.on}" aria-label="${x.label}"><span class="ic">${x.icon}</span>Presentazione <span class="t">${x.time}</span></button>`};
+const introPaint=()=>{const T=S.T;if(!T)return;const x=introParts(T);
+  document.querySelectorAll('[data-intro]').forEach(b=>{b.setAttribute('aria-pressed',x.on);b.setAttribute('aria-label',x.label);b.querySelector('.ic').innerHTML=x.icon;b.querySelector('.t').textContent=x.time})};
+['play','pause','timeupdate','loadedmetadata'].forEach(ev=>introA.addEventListener(ev,introPaint));
+introA.addEventListener('ended',()=>{introA.currentTime=0;introPaint()});
+function introToggle(){const T=S.T,u=T&&INTRO[T.id];if(!u)return;
+  if(!introA.paused){introA.pause();return}
+  if(introA.dataset.src!==u){introA.src=u;introA.dataset.src=u}
+  if(S.speaking&&canSpeak){speechSynthesis.cancel();S.speaking=false}
+  introA.play().catch(()=>toast('Audio non disponibile su questo dispositivo'))}
 const SPK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>';
 
 /* ---------- segnapunti punto per punto (resta sul telefono finché la partita non finisce) ---------- */
@@ -726,7 +746,7 @@ function renderRounds(){
   const shareNote=!S.live&&!S.syncing?`<p class="note sn"><strong>Versione tablet:</strong> i punteggi restano salvati su questo dispositivo e l'app funziona anche senza internet. Non cancellare i dati del browser durante il torneo.</p>`:'';
   $('#main').innerHTML=`${shareNote}
   <div class="rounds scroll" role="tablist" aria-label="Turni">${chips}</div>
-  <div class="rhead"><h2>Turno ${ri+1} <span>di ${T.rounds.length}</span></h2><div class="rr"><span>${roundDone(T,ri)?'Completato':ri===cur?'In corso':ri>cur?'Prossimo':'Da completare'}</span>${canSpeak?`<button class="spk" data-say="${ri}" aria-pressed="${!!S.speaking}" aria-label="Leggi ad alta voce il turno ${ri+1}">${SPK}Annuncia</button>`:''}</div></div>
+  <div class="rhead"><h2>Turno ${ri+1} <span>di ${T.rounds.length}</span></h2><div class="rr"><span>${roundDone(T,ri)?'Completato':ri===cur?'In corso':ri>cur?'Prossimo':'Da completare'}</span>${introHTML(T)}${canSpeak?`<button class="spk" data-say="${ri}" aria-pressed="${!!S.speaking}" aria-label="Leggi ad alta voce il turno ${ri+1}">${SPK}Annuncia</button>`:''}</div></div>
   ${rd.bye.length?`<p class="bye">Riposa: <b>${rd.bye.map(p=>esc(T.players[p])).join(', ')}</b>${T.bye==='half'?` · +${fmt(T.points/2)} pt a fine turno`:''}</p>`:''}
   <div class="courts">${rd.m.map((m,c)=>courtHTML(T,ri,c,m)).join('')}</div>
   ${S.ro?'':`${ri<T.rounds.length-1?`<div class="next"><button class="btn pri big" data-go="${ri+1}">Turno ${ri+2} →</button></div>`:''}
@@ -928,6 +948,7 @@ function openConfirm(){
 document.addEventListener('click',e=>{
   const t=e.target.closest('button');if(!t)return;
   const d=t.dataset;
+  if(d.intro!=null){introToggle();return}
   if(d.tab){S.tab=d.tab;render();return}
   if(d.closeparty!=null){closeParty(d.goclass!=null);return}
   if(d.party!=null){showParty();return}
