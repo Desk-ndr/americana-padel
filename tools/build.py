@@ -45,7 +45,7 @@ manifest={"name":"Americana di padel","short_name":"Padel","start_url":"./","sco
 json.dump(manifest,open(os.path.join(here,'manifest.webmanifest'),'w'),indent=1)
 sw='''// Copia locale di tutti i file: l'app si apre e funziona anche senza internet.
 const V='padel-%s',FILES=%s;
-self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting()))});
+self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(FILES.map(f=>new Request(f,{cache:'reload'})))).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==V).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
 // prima la copia locale (veloce e offline), intanto aggiorna in background se c'è rete
 self.addEventListener('fetch',e=>{

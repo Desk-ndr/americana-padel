@@ -106,9 +106,9 @@ main.wrap{padding-top:32px;padding-bottom:48px}
 /* classifica */
 .podium{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:24px}
 .pod{border-radius:14px;padding:12px clamp(10px,3vw,18px) 14px;background:var(--soft);display:flex;flex-direction:column}
-.pod .fig{display:grid;place-items:end center;height:clamp(110px,30vw,170px);margin:0 0 8px;background:var(--court);border-radius:10px;overflow:hidden}
-.pod .fig img{width:100%;height:100%;object-fit:contain;object-position:bottom}
-.pod .fig .ini{align-self:center;font:700 clamp(32px,9vw,52px)/1 "Barlow Condensed",sans-serif;color:#fff}
+.pod .fig{display:flex;justify-content:center;align-items:flex-end;height:clamp(110px,30vw,170px);margin:0 0 8px;background:var(--court);border-radius:10px;overflow:hidden}
+.pod .fig img{display:block;height:100%;width:auto;max-width:100%;object-fit:contain;object-position:bottom}
+.pod .fig .ini{align-self:center;margin:auto;font:700 clamp(32px,9vw,52px)/1 "Barlow Condensed",sans-serif;color:#fff}
 .pod.p1{background:var(--ball);color:var(--ballink)}
 .pod small{font-weight:700;font-size:13px;opacity:.75}
 .pod h3{font-size:clamp(20px,5vw,28px);margin:4px 0 2px;overflow-wrap:anywhere}
@@ -282,6 +282,51 @@ dialog{margin:auto 0 0;width:100%;max-width:100%;border-radius:20px 20px 0 0;max
 .teams{margin-bottom:10px}
 }
 @media(max-width:600px){table{font-size:14px}td,th{padding:10px 5px}th{white-space:nowrap}td:first-child{width:1.6em;font-size:18px}td.nm{font-size:16px;line-height:1.2}.avs{width:30px;height:30px;margin-right:8px}.half{min-height:140px}}
+
+/* ---------- tablet in orizzontale (solo schermi touch larghi): campo orizzontale grande, punteggio leggibile da lontano ---------- */
+@media (orientation:landscape) and (min-width:900px) and (pointer:coarse){
+header{padding-top:10px}
+.top h1{font-size:36px}
+.meta{font-size:14px;margin-top:2px}
+.bar{margin-top:8px}.lead{margin-top:4px;font-size:14px}
+nav{margin-top:6px}
+main.wrap{padding-top:16px}
+.note{font-size:13px;padding:8px 12px;margin-bottom:12px}
+.note.sn{display:none}
+.pod .fig{height:240px}
+.rhead{margin:12px 0 4px}.rhead h2{font-size:28px}
+.bye{margin-bottom:10px}
+/* campo orizzontale: coppie a sinistra e a destra, rete verticale al centro */
+.courts{grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr))}
+.court{display:grid;grid-template-columns:minmax(0,1fr) 6px minmax(0,1fr);container-type:inline-size}
+.half{margin:10px 0 10px 10px;border:2px solid rgba(255,255,255,.7);border-right:0;padding:34px 14px 14px;min-height:0;align-items:flex-end}
+.half.b{margin:10px 10px 10px 0;border:2px solid rgba(255,255,255,.7);border-left:0;padding:34px 14px 14px;align-items:flex-end}
+.half.a{border-bottom:2px solid rgba(255,255,255,.7)}
+.half.b .sc{order:-1}
+.half::before{top:-2px;bottom:-2px;left:auto;right:auto;width:2px;height:auto}
+.half.a::before{right:26%;bottom:-2px}.half.b::before{left:26%;top:-2px}
+.half::after{top:50%;left:auto;width:26%;height:2px}
+.half.a::after{right:0;bottom:auto;height:2px}.half.b::after{left:0;top:50%;height:2px}
+.net{height:auto;margin:4px 0;background:repeating-linear-gradient(180deg,#fff 0 6px,rgba(255,255,255,.35) 6px 10px)}
+.pl .av{height:clamp(130px,19cqw,230px)}
+.pl .nm{font-size:16px;padding:3px 12px}
+.sc{align-self:center;width:72px;height:72px;font-size:38px}
+.court .lbl,.court .tap{font-size:14px}
+/* punteggio: finestra quasi a tutto schermo, numeri enormi */
+dialog{width:calc(100vw - 32px);max-width:1200px;max-height:calc(100dvh - 24px)}
+.dh h2{font-size:30px}
+.seg button{font-size:18px;min-height:48px}
+.lvs{min-height:calc(100dvh - 350px);padding:16px 14px}
+.lvs .who .avs{width:60px;height:60px}
+.lvs small{font-size:20px}
+.lvs .num{font-size:min(28dvh,240px)}
+.lvs .plus{font-size:34px;padding:8px 40px}
+.lvf .left{font-size:18px}
+.side .num{font-size:72px}
+.side small{font-size:18px}
+.grid{grid-template-columns:repeat(auto-fill,minmax(64px,1fr))}
+.grid button{min-height:56px;font-size:22px}
+}
 </style>
 </head>
 <body>
@@ -631,12 +676,13 @@ function setHeader(){
   fitBusts();
 }
 /* busti nell'header: stessa altezza per tutti, rimpiccioliti solo se non c'è spazio; la base tocca la sezione bianca */
+const TABLET_L='(orientation:landscape) and (min-width:900px) and (pointer:coarse)';
 function fitBusts(){
   const el=document.querySelector('.busts');if(!el)return;
   const imgs=[...el.querySelectorAll('img')],n=imgs.length;
   imgs.forEach(i=>{if(!i.complete)i.addEventListener('load',fitBusts,{once:true})});
   // occupa tutto lo spazio tra le schede e il bordo destro: sovrapposizione minima, rimpicciolisce solo se serve
-  const max=innerWidth>=700?96:76,MAXOV=.28;
+  const max=matchMedia(TABLET_L).matches?84:innerWidth>=700?96:76,MAXOV=.28;
   el.style.setProperty('--bh',max+'px');el.style.setProperty('--ov','0px');el.style.justifyContent='flex-end';
   if(n<2)return;
   const pad=parseFloat(getComputedStyle(el).paddingLeft)||0,avail=el.clientWidth-pad;
@@ -677,7 +723,7 @@ function renderRounds(){
   if(S.round==null||S.round>=T.rounds.length){S.round=currentRound(T);S.roundAuto=true}
   const ri=S.round,rd=T.rounds[ri],cur=currentRound(T);
   const chips=T.rounds.map((_,i)=>`<button data-round="${i}" class="${roundDone(T,i)?'done':''}" aria-current="${i===ri}" aria-label="Turno ${i+1}${roundDone(T,i)?', completato':''}">${i+1}</button>`).join('');
-  const shareNote=!S.live&&!S.syncing?`<p class="note"><strong>Versione tablet:</strong> i punteggi restano salvati su questo dispositivo e l'app funziona anche senza internet. Non cancellare i dati del browser durante il torneo.</p>`:'';
+  const shareNote=!S.live&&!S.syncing?`<p class="note sn"><strong>Versione tablet:</strong> i punteggi restano salvati su questo dispositivo e l'app funziona anche senza internet. Non cancellare i dati del browser durante il torneo.</p>`:'';
   $('#main').innerHTML=`${shareNote}
   <div class="rounds scroll" role="tablist" aria-label="Turni">${chips}</div>
   <div class="rhead"><h2>Turno ${ri+1} <span>di ${T.rounds.length}</span></h2><div class="rr"><span>${roundDone(T,ri)?'Completato':ri===cur?'In corso':ri>cur?'Prossimo':'Da completare'}</span>${canSpeak?`<button class="spk" data-say="${ri}" aria-pressed="${!!S.speaking}" aria-label="Leggi ad alta voce il turno ${ri+1}">${SPK}Annuncia</button>`:''}</div></div>
