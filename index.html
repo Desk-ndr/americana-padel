@@ -224,6 +224,7 @@ dialog::backdrop{background:rgba(6,14,28,.6)}
 .aw p{margin:0;font-size:15px}
 .aw .dim{display:block;margin-top:2px;font-size:13px}
 .ttl2{font-size:28px;margin:32px 0 14px}
+.exp{margin:28px 0 8px;text-align:center}.exp .dim{margin:8px 0 0;font-size:13px}
 .again{margin:0 0 20px}
 /* premiazione */
 #party{position:fixed;inset:0;z-index:8;overflow:auto;overscroll-behavior:contain;background:radial-gradient(120% 80% at 50% 0%,#2a6fd6 0%,var(--court) 45%,#123f87 100%);color:#fff}
@@ -786,6 +787,26 @@ function renderRounds(){
   </div></section>`}`;
   const cur_=$('.rounds [aria-current=true]');cur_&&cur_.scrollIntoView({block:'nearest',inline:'center'});
 }
+/* esporta: testo leggibile + dati completi (per recuperare il torneo altrove) in un file .txt condivisibile */
+async function exportRes(){
+  const T=S.T;if(!T)return;
+  const sc=scoresFor(T),st=standings(T),{d,t}=progress(T),U=isG(T)?'game':'pt',nm=i=>esc0(T.players[i]),esc0=v=>String(v??'');
+  const live=Object.fromEntries(Object.entries(lvAll()).filter(([k])=>k.startsWith(T.id+'_')));
+  const L=[`${T.name} · ${today()}`,`${T.players.length} giocatori, ${T.courts} ${T.courts>1?'campi':'campo'}, partite ${fmtLab(T)} · ${d}/${t} partite giocate`,'',d===t&&t?'CLASSIFICA FINALE':'CLASSIFICA PROVVISORIA'];
+  st.forEach((p,i)=>L.push(`${i+1}. ${p.name} — ${fmt(p.pt)} ${U} · ${p.w} vinte su ${p.g} · ${p.diff>0?'+':''}${fmt(p.diff)}`));
+  L.push('','TURNI');
+  T.rounds.forEach((rd,ri)=>{rd.m.forEach((m,c)=>{const s=sc[ri+'_'+c];
+    L.push(`T${ri+1}${T.courts>1?` campo ${c+1}`:''}: ${m.a.map(nm).join(' / ')} ${s?`${s[0]}–${s[1]}`:'(non giocata)'} ${m.b.map(nm).join(' / ')}`)});
+    if(rd.bye.length)L.push(`    riposa: ${rd.bye.map(nm).join(', ')}`)});
+  const data={app:'americana-padel',v:1,exported:new Date().toISOString(),T,scores:sc,live};
+  const body=L.join('\n')+'\n\n--- DATI (non modificare: servono per recuperare il torneo) ---\n'+JSON.stringify(data)+'\n';
+  const fname=`${(T.name||'torneo').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'torneo'}-${new Date().toISOString().slice(0,10)}.txt`;
+  const file=new File([body],fname,{type:'text/plain'});
+  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:T.name});return}}
+  catch(e){if(e&&e.name==='AbortError')return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=fname;document.body.append(a);a.click();
+  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);toast('File scaricato: '+fname);
+}
 function renderTable(){
   const T=S.T,st=standings(T),{d,t}=progress(T),fin=d===t&&t>0,anyBye=st.some(p=>p.byes);
   const pod=st.slice(0,3).map((p,i)=>`<div class="pod p${i+1}"><div class="fig">${avImg(p.name,'')||`<span class="ini">${esc(initials(p.name))}</span>`}</div><small>${['1° posto','2° posto','3° posto'][i]}</small><h3>${esc(p.name)}</h3><span class="num">${US(T,p.pt)}</span></div>`).join('');
@@ -793,7 +814,8 @@ function renderTable(){
   <div class="scroll"><table><thead><tr><th>#</th><th>Giocatore</th><th>${isG(T)?'Game':'Punti'}</th><th>Giocate</th><th>Vinte</th><th>+/−</th></tr></thead>
   <tbody>${st.map((p,i)=>`<tr class="${i===0&&d?'me1':''}"><td>${i+1}</td><td class="nm"><span class="in"><span class="avs">${avImg(p.name,'')||esc(initials(p.name))}</span>${esc(p.name)}</span>${p.byes?` <span class="dim">· ${p.byes} riposo${p.byes>1?'i':''}</span>`:''}</td><td class="pt">${fmt(p.pt)}</td><td>${p.g}</td><td>${p.w}</td><td>${p.diff>0?'+':''}${p.diff}</td></tr>`).join('')}</tbody></table></div>
   <p class="dim foot">Ordine: ${isG(T)?'game vinti, poi partite vinte, poi differenza game':'punti fatti, poi partite vinte, poi differenza punti'}; a pari merito decide lo scontro diretto, poi meno sconfitte.${anyBye?(T.bye==='half'?` Chi riposa riceve ${fmt(T.points/2)} punti (metà partita) a turno completato.`:(isG(T)?' Chi riposa non riceve game.':' Chi riposa non riceve punti.')):''}</p>
-  ${fin?((h)=>h?`<h2 class="ttl2">Premi della serata</h2><div class="awards">${h}</div>`:'')(awardsHTML(T)):''}`;
+  ${fin?((h)=>h?`<h2 class="ttl2">Premi della serata</h2><div class="awards">${h}</div>`:'')(awardsHTML(T)):''}
+  ${d?`<div class="exp"><button class="btn" data-export>Esporta risultati</button><p class="dim">Salva classifica e punteggi di tutti i turni in un file da condividere (WhatsApp, mail, Drive).</p></div>`:''}`;
 }
 
 /* ---------- setup ---------- */
@@ -977,6 +999,7 @@ document.addEventListener('click',e=>{
   const t=e.target.closest('button');if(!t)return;
   const d=t.dataset;
   if(d.intro!=null){introToggle();return}
+  if(d.export!=null){exportRes();return}
   if(d.tab){S.tab=d.tab;render();return}
   if(d.closeparty!=null){closeParty(d.goclass!=null);return}
   if(d.party!=null){showParty();return}
