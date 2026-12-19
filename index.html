@@ -225,6 +225,7 @@ dialog::backdrop{background:rgba(6,14,28,.6)}
 .aw .dim{display:block;margin-top:2px;font-size:13px}
 .ttl2{font-size:28px;margin:32px 0 14px}
 .exp{margin:28px 0 8px;text-align:center}.exp .dim{margin:8px 0 0;font-size:13px}
+.arcl{list-style:none;margin:0;padding:0}.arc{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--rule)}.arc>div:first-child{display:flex;flex-direction:column;gap:2px;min-width:0}.arc .dim{font-size:13px}.arc .r{display:flex;gap:8px;flex:none}
 .again{margin:0 0 20px}
 /* premiazione */
 #party{position:fixed;inset:0;z-index:8;overflow:auto;overscroll-behavior:contain;background:radial-gradient(120% 80% at 50% 0%,#2a6fd6 0%,var(--court) 45%,#123f87 100%);color:#fff}
@@ -503,7 +504,15 @@ const refreshAvButtons=()=>document.querySelectorAll('.avb').forEach(b=>{const i
 const scoresFor=T=>T?(S.all[T.id]||{}):{};
 
 /* ---------- persistenza: db condiviso se disponibile, altrimenti locale ---------- */
-const saveLocal=()=>lsSet({T:S.T,scores:S.all[S.T?.id]||{}});
+/* archivio: ogni torneo con almeno un punteggio resta salvato su questo dispositivo (ultimi 40), anche dopo "Nuovo torneo" */
+const ARC='padel-archivio-v1',ARC_MAX=40;
+const arcAll=()=>{try{const a=JSON.parse(localStorage.getItem(ARC)||'[]');return Array.isArray(a)?a.filter(x=>x&&x.T&&typeof x.T.id==='string'&&x.scores&&typeof x.scores==='object'):[]}catch(e){return[]}};
+const arcPut=(T,scores)=>{if(!T?.id||!scores||!Object.keys(scores).length)return;
+  const a=arcAll(),old=a.find(x=>x.T.id===T.id),rest=a.filter(x=>x.T.id!==T.id);
+  rest.unshift({T,scores:{...scores},saved:Date.now(),first:old?.first||Date.now()});
+  try{localStorage.setItem(ARC,JSON.stringify(rest.slice(0,ARC_MAX)))}catch(e){}};
+const arcPast=()=>arcAll().filter(x=>x.T.id!==S.T?.id);
+const saveLocal=()=>{const sc=S.all[S.T?.id]||{};lsSet({T:S.T,scores:sc});arcPut(S.T,sc)};
 const denied=()=>{S.ro=true;toast('Non hai i permessi per modificare: sola visione');render()};
 async function saveT(T){
   S.T=T;S.all[T.id]=S.all[T.id]||{};saveLocal();
@@ -782,30 +791,58 @@ function renderRounds(){
   <section class="admin" aria-labelledby="adm"><h3 id="adm">Gestione torneo</h3><div class="list">
     <button data-act="add">${(k=>k>1?`Aggiungi ${k} turni`:'Aggiungi un turno')(roundStep(T.players.length,T.courts))}</button>
     <button data-act="names">Modifica nomi</button>
+    ${(n=>n?`<button data-act="arch">Tornei passati <span class="dim">· ${n}</span></button>`:'')(arcPast().length)}
     <button data-act="fmt">Formato partite <span class="dim">· ${fmtLab(T)}</span></button>
     <button class="danger" data-act="new">Nuovo torneo</button>
   </div></section>`}`;
   const cur_=$('.rounds [aria-current=true]');cur_&&cur_.scrollIntoView({block:'nearest',inline:'center'});
 }
 /* esporta: testo leggibile + dati completi (per recuperare il torneo altrove) in un file .txt condivisibile */
-async function exportRes(){
-  const T=S.T;if(!T)return;
-  const sc=scoresFor(T),st=standings(T),{d,t}=progress(T),U=isG(T)?'game':'pt',nm=i=>esc0(T.players[i]),esc0=v=>String(v??'');
-  const live=Object.fromEntries(Object.entries(lvAll()).filter(([k])=>k.startsWith(T.id+'_')));
-  const L=[`${T.name} · ${today()}`,`${T.players.length} giocatori, ${T.courts} ${T.courts>1?'campi':'campo'}, partite ${fmtLab(T)} · ${d}/${t} partite giocate`,'',d===t&&t?'CLASSIFICA FINALE':'CLASSIFICA PROVVISORIA'];
-  st.forEach((p,i)=>L.push(`${i+1}. ${p.name} — ${fmt(p.pt)} ${U} · ${p.w} vinte su ${p.g} · ${p.diff>0?'+':''}${fmt(p.diff)}`));
-  L.push('','TURNI');
-  T.rounds.forEach((rd,ri)=>{rd.m.forEach((m,c)=>{const s=sc[ri+'_'+c];
-    L.push(`T${ri+1}${T.courts>1?` campo ${c+1}`:''}: ${m.a.map(nm).join(' / ')} ${s?`${s[0]}–${s[1]}`:'(non giocata)'} ${m.b.map(nm).join(' / ')}`)});
-    if(rd.bye.length)L.push(`    riposa: ${rd.bye.map(nm).join(', ')}`)});
-  const data={app:'americana-padel',v:1,exported:new Date().toISOString(),T,scores:sc,live};
-  const body=L.join('\n')+'\n\n--- DATI (non modificare: servono per recuperare il torneo) ---\n'+JSON.stringify(data)+'\n';
-  const fname=`${(T.name||'torneo').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'torneo'}-${new Date().toISOString().slice(0,10)}.txt`;
+const dayLong=ms=>new Date(ms).toLocaleDateString('it-IT',{day:'numeric',month:'long',year:'numeric'});
+function exportText(T,sc,when){
+  const had=S.all[T.id];S.all[T.id]=sc;
+  try{
+    const st=standings(T),{d,t}=progress(T),U=isG(T)?'game':'pt',nm=i=>String(T.players[i]??'');
+    const live=Object.fromEntries(Object.entries(lvAll()).filter(([k])=>k.startsWith(T.id+'_')));
+    const L=[`${T.name} · ${dayLong(when)}`,`${T.players.length} giocatori, ${T.courts} ${T.courts>1?'campi':'campo'}, partite ${fmtLab(T)} · ${d}/${t} partite giocate`,'',d===t&&t?'CLASSIFICA FINALE':'CLASSIFICA PROVVISORIA'];
+    st.forEach((p,i)=>L.push(`${i+1}. ${p.name} — ${fmt(p.pt)} ${U} · ${p.w} vinte su ${p.g} · ${p.diff>0?'+':''}${fmt(p.diff)}`));
+    L.push('','TURNI');
+    T.rounds.forEach((rd,ri)=>{rd.m.forEach((m,c)=>{const s=sc[ri+'_'+c];
+      L.push(`T${ri+1}${T.courts>1?` campo ${c+1}`:''}: ${m.a.map(nm).join(' / ')} ${s?`${s[0]}–${s[1]}`:'(non giocata)'} ${m.b.map(nm).join(' / ')}`)});
+      if(rd.bye.length)L.push(`    riposa: ${rd.bye.map(nm).join(', ')}`)});
+    const data={app:'americana-padel',v:1,exported:new Date().toISOString(),T,scores:sc,live};
+    return L.join('\n')+'\n\n--- DATI (non modificare: servono per recuperare il torneo) ---\n'+JSON.stringify(data)+'\n';
+  }finally{if(had===undefined)delete S.all[T.id];else S.all[T.id]=had}
+}
+async function saveFile(fname,body){
   const file=new File([body],fname,{type:'text/plain'});
-  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:T.name});return}}
+  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:fname});return}}
   catch(e){if(e&&e.name==='AbortError')return}
+  if(window.claude?.use){let dl=null;try{dl=await window.claude.use('downloads')}catch(e){}
+    if(dl){try{await dl.save({filename:fname,data:body});toast('File salvato: '+fname)}catch(e){toast('Salvataggio annullato')}return}}
   const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=fname;document.body.append(a);a.click();
   setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);toast('File scaricato: '+fname);
+}
+const fileName=(T,when)=>`${(T.name||'torneo').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'torneo'}-${new Date(when).toISOString().slice(0,10)}.txt`;
+function exportRes(T=S.T,sc=scoresFor(T),when=Date.now()){if(!T)return;return saveFile(fileName(T,when),exportText(T,sc,when))}
+/* tornei passati: elenco, esporta, riapri */
+function openArchive(){
+  const a=arcPast();
+  const row=x=>{const T=validT(x.T);if(!T)return'';const had=S.all[T.id];S.all[T.id]=x.scores;let st,pr;try{st=standings(T);pr=progress(T)}finally{if(had===undefined)delete S.all[T.id];else S.all[T.id]=had}
+    return`<li class="arc"><div><b>${esc(T.name)}</b><span class="dim">${esc(dayLong(x.saved))} · ${pr.d}/${pr.t} partite${pr.d?` · ${pr.d===pr.t?'vince':'in testa'} ${esc(st[0].name)}`:''}</span></div>
+      <div class="r"><button class="btn ghost" data-arcexp="${esc(T.id)}">Esporta</button>${S.ro?'':`<button class="btn" data-arcopen="${esc(T.id)}">Riapri</button>`}</div></li>`};
+  dlg.innerHTML=`<div class="dh"><h2>Tornei passati</h2><button class="x" data-x aria-label="Chiudi">×</button></div>
+  <div class="db">${a.length?`<ul class="arcl">${a.map(row).join('')}</ul><p class="dim" style="margin:14px 0 0">Salvati su questo dispositivo (gli ultimi ${ARC_MAX}). Se cancelli i dati del browser si perdono: esporta quelli che vuoi tenere.</p>`:'<p>Nessun torneo passato su questo dispositivo.</p>'}</div>`;
+  D=null;dlg.showModal();
+}
+async function reopenArc(id){
+  const x=arcAll().find(y=>y.T.id===id),T=x&&validT(x.T);if(!T)return;
+  if(S.T)arcPut(S.T,scoresFor(S.T));
+  const sc={};for(const[k,v]of Object.entries(x.scores))if(/^\d+_\d+$/.test(k)&&Array.isArray(v)&&v.length===2&&v.every(n=>Number.isFinite(+n)&&+n>=0))sc[k]=[+v[0],+v[1]];
+  dlg.close();S.all[T.id]=sc;S.round=null;S.view=null;S.tab='classifica';
+  await saveT(T);
+  if(S.live)for(const[k,[a,b]]of Object.entries(sc)){const[r,c]=k.split('_').map(Number);try{await S.db.doc('punti/'+T.id+'_'+k).set({tid:T.id,r,c,a,b})}catch(e){}}
+  render();window.scrollTo(0,0);toast('Riaperto: '+T.name);
 }
 function renderTable(){
   const T=S.T,st=standings(T),{d,t}=progress(T),fin=d===t&&t>0,anyBye=st.some(p=>p.byes);
@@ -871,7 +908,8 @@ function renderSetup(){
     <div class="field"><label for="tn">Nome del torneo <span class="dim">(facoltativo)</span></label><input type="text" id="tn" maxlength="40" placeholder="Americana del ${esc(today())}" value="${esc(su.name)}"></div>
   </div>
   <aside class="sum" aria-live="polite" id="sum"></aside>
-  </div>`;
+  </div>
+  ${(n=>n?`<section class="admin" aria-labelledby="arh"><h3 id="arh">Archivio</h3><div class="list"><button data-act="arch">Tornei passati <span class="dim">· ${n}</span></button></div></section>`:'')(arcPast().length)}`;
   updateSetup();
 }
 function updateSetup(){
@@ -903,6 +941,7 @@ function startTournament(){
   const su=S.setup,players=Array.from({length:su.n},(_,i)=>(su.names[i]||'').trim()||`Giocatore ${i+1}`);
   const seed=(Date.now()^Math.floor(Math.random()*1e9))>>>0;
   const rounds=schedule(su.n,su.courts,su.rounds,seed);
+  const old=lsGet();if(old?.T)arcPut(old.T,old.scores||{});
   const T={id:'t'+seed.toString(36),name:(su.name||'').trim()||`Americana del ${today()}`,players,courts:su.courts,points:su.points,fmt:su.fmt==='games'?'games':'points',games:su.games,bye:'none',rounds,created:Date.now()};
   S.round=0;S.tab='turni';S.view=null;
   saveT(T).then(()=>clearOldScores(T.id));
@@ -989,7 +1028,7 @@ function paintFmt(){
 }
 function openConfirm(){
   dlg.innerHTML=`<div class="dh"><h2>Nuovo torneo?</h2><button class="x" data-x aria-label="Chiudi">×</button></div>
-  <div class="db"><p style="margin-top:0">Il torneo attuale e i suoi punteggi verranno cancellati${S.live?' per tutti quelli che seguono il link':''}. I nomi dei giocatori restano già compilati.</p>
+  <div class="db"><p style="margin-top:0">${progress(S.T).d?'Il torneo attuale resta salvato in <b>Tornei passati</b> su questo dispositivo: da lì puoi riaprirlo o esportarlo.':'Il torneo attuale non ha ancora punteggi e verrà sostituito.'}${S.live?' Chi segue il link vedrà il nuovo torneo.':''} I nomi dei giocatori restano già compilati.</p>
   <div class="df"><span></span><div class="r"><button class="btn ghost" data-x>Annulla</button><button class="btn pri" data-confirmnew>Sì, nuovo torneo</button></div></div></div>`;
   dlg.showModal();
 }
@@ -1000,6 +1039,9 @@ document.addEventListener('click',e=>{
   const d=t.dataset;
   if(d.intro!=null){introToggle();return}
   if(d.export!=null){exportRes();return}
+  if(d.act==='arch'){openArchive();return}
+  if(d.arcexp!=null){const x=arcAll().find(y=>y.T.id===d.arcexp),T=x&&validT(x.T);if(T)exportRes(T,x.scores,x.saved);return}
+  if(d.arcopen!=null){reopenArc(d.arcopen);return}
   if(d.tab){S.tab=d.tab;render();return}
   if(d.closeparty!=null){closeParty(d.goclass!=null);return}
   if(d.party!=null){showParty();return}
@@ -1031,7 +1073,7 @@ document.addEventListener('click',e=>{
   if(d.act==='new'){openConfirm();return}
   /* dialog */
   if(d.x!=null){dlg.close();return}
-  if(d.confirmnew!=null){dlg.close();setupDefaults();S.T=null;S.view=null;S.round=null;render();window.scrollTo(0,0);return}
+  if(d.confirmnew!=null){if(S.T)arcPut(S.T,scoresFor(S.T));dlg.close();setupDefaults();S.T=null;S.view=null;S.round=null;render();window.scrollTo(0,0);return}
   if(d.savenames!=null){const T=S.T,players=T.players.map((p,i)=>(dlg.querySelector(`[data-rn="${i}"]`).value.trim()||p));dlg.close();saveT({...T,players});render();return}
   if(D&&d.side){D.side=d.side;paintScore();return}
   if(D&&d.v!=null){const T=S.T,v=+d.v,P=T.points,o=D.side==='a'?'b':'a';D[D.side]=v;
